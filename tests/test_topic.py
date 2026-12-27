@@ -11,6 +11,8 @@ GOOD = """# 批次
 - 一句话答案：看协议里有没有回购那一条
 - 切口：没上市不等于退钱
 - 官方依据：某规则 https://www.hkex.com.hk/x 已打开
+- 原文原句：「认购协议另有约定的，从其约定」第 3 条
+- 口径：因果 对过；分母 不涉及；反方 不涉及；反例 搜过没有
 - 同行：没搜到
 - 拍给谁：普通人
 - 归类：L4｜给 C 层｜60 秒问答
@@ -44,11 +46,35 @@ B2 = GOOD.replace("# 批次\n", "").replace("## 1", "## 2").replace("公司没�
 run("check", GOOD + B2)
 run("check", GOOD + B2.replace("拍给谁：普通人", "拍给谁：老板"), 1, "同一类人")
 run("check", GOOD.replace("公司没上成", "递表没成"), 0, "外行看不懂")
+run("check", GOOD.replace("「认购协议另有约定的，从其约定」", "见原文"), 1, "照抄")
+run("check", GOOD.replace("；反例 搜过没有", ""), 1, "还差：反例")
+run("check", GOOD.replace("没上市不等于退钱", "从来没有公司退过"), 0, "反例再留")
+run("check", GOOD.replace("没上市不等于退钱", "首次公开发行没成"), 0, "看一眼 0")
 run("check", "随便写的", 2)
 run("save", GOOD, 0, "加了 1"); run("save", None, 0, "跳过同名 1")
 assert "| 21 | 候选" in POOL.read_text(encoding="utf-8")
 run("check", GOOD.replace("公司没上成，", "没上成，"), 0, "选题池", pool=True)
+old = POOL.read_text(encoding="utf-8")
+POOL.write_text(old + "| 2026-12-01 | 离职了股份归谁 | 无 | L4 | 20 | 选中 | HK-01 |\n| 2026-12-02 | 没选的 | 无 | L4 | 20 | 候选 | HK-04 |\n", encoding="utf-8")
+run("check", GOOD + "- 老问题：HK-01\n", 0, "老问题 HK-01 做过", pool=True)
+run("save", GOOD.replace("公司没上成", "上市黄了") + "- 老问题：HK-03 原始股\n", 0, "加了 1")
+assert "| 候选 | HK-03 原始股 |" in POOL.read_text(encoding="utf-8")
 print("通过", n)
+
+import json, re
+root = S.parents[1]; bank = json.loads((root / "references/evergreen.json").read_text(encoding="utf-8")); q = (root / "references/questions.md").read_text(encoding="utf-8")
+assert len({x["id"] for x in bank["items"]}) == len(bank["items"]) == 22
+for x in bank["items"]:
+    assert all(f"- {s}｜" in q for s in x["said"]), x["id"]          # 原话必须真查到过
+    assert x["hooks"] and all(re.compile(h) for h in x["hooks"]) and x["look"] and x["angle"]
+def hook(text, *more):
+    f = T / "m.txt"; f.write_text(text, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(S), "hook", str(f), *more], capture_output=True, text=True); return r.returncode, r.stdout
+c, o = hook("## 公示\n- 离职人员持股｜13｜12%\n- 2026-12-11｜Paper on GEM Integration into Main Board｜https://x/delisting\n- 没取全：最早只到", "--pool", str(POOL))
+assert c == 0 and "HK-01" in o and "离职了股份归谁" in o and "HK-06" in o and "没取全，没碰上" in o, o
+assert "HK-04 公司上市了，员工的股票为什么不能马上卖；" in o   # 只是候选，不算做过
+assert "没给选题池" in hook("- 分红｜6｜6%")[1] and hook("# 空的\n- 取不到（断网）")[0] == 2 and hook("x", "--pool", str(T))[0] == 2
+print("老问题库 通过")
 
 sys.path.insert(0, str(S.parent)); import count_csrc as C
 got, said = C.parse(["共对3家企业出具", "甲公司", "请你公司补充说明以下事项，请律师核查：", "一、代持", "乙公司  请你公司补充说明以下事项，请律师核查：", "二、分红", "丙公司", "请你公司补充说明以下事项，请律师核查：", "三、对赌"])

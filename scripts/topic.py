@@ -2,6 +2,7 @@
 """选题脚本：只做确定的事，选哪条由人定。
   topic.py ask 词1 词2 …  [--deep] [--out 文件]   查百度、360、B站的搜索联想词（真人搜法的线索，不是搜索量）；--deep 拿查到的问句再追一层
   topic.py check 批次.md --ask 文件 [--pool 选题池.md]   查卡片缺项、算分、原话是否真查到过、和旧题撞不撞
+  topic.py hook 文件 [文件 …] [--pool 选题池.md]   拿 weekly.py、count_csrc.py 存下的输出，对老问题库，看哪个老问题有了新材料
   topic.py save 批次.md --pool 选题池.md    把这批题追加进选题池（同名的跳过）
 退出码：0 正常；1 有必须改的；2 没查成（全部来源取不到，或文件读不了），不能当作通过。
 词会发给这三个网站：只查通用词，不带公司名、客户名、项目信息。"""
@@ -15,7 +16,7 @@ SITES = {
     "B站": ("https://s.search.bilibili.com/main/suggest?term=",
            lambda j: [x["value"] for x in (j.get("result") or {}).get("tag") or []]),
 }
-FIELDS = ["谁在问", "原话", "一句话答案", "切口", "官方依据", "同行", "拍给谁", "归类", "分数", "合规", "还缺"]
+FIELDS = ["谁在问", "原话", "一句话答案", "切口", "官方依据", "原文原句", "口径", "同行", "拍给谁", "归类", "分数", "合规", "还缺"]
 SHORT = ["谁在问", "原话", "切口", "还缺"]  # 备选只要这四格
 WHO = ["老板", "普通人"]
 HARD = ["递表", "聆讯", "私有化", "红筹", "基石", "招股章程", "持股平台", "控股股东", "行权", "募资", "配售", "协议安排", "董监高", "GEM", "18A", "18C"]
@@ -24,6 +25,67 @@ RED = ["会涨", "能涨", "值得买", "值得打", "抄底", "稳赚", "稳过
        "我们所", "本所", "我所", "我的客户", "我们客户", "在办"]
 
 QUESTION = re.compile("吗|怎么|为什么|为何|多久|多少|能不能|会不会|哪|如何|有什么|后果|怎样")
+
+
+# ---------- 老问题库：新材料碰上了哪个老问题 ----------
+BANK = pathlib.Path(__file__).resolve().parent.parent / "references" / "evergreen.json"
+ABSOLUTE = re.compile("首个|首次(?!公开)|第一[个家次]|唯一|没有?人|从来没|从未|史上|一[家个例]都没|全都|所有(?!权|人|者)")
+
+
+def materials(text):
+    """把取材命令的输出拆成 [(材料名, 一行原文)]。「## 日期｜标题」管它下面的行，「- 日期｜标题｜链接」自成一份"""
+    name, out = "", []
+    for l in text.splitlines():
+        own = re.match(r"- (20\d\d-\d\d-\d\d｜[^｜]+)", l)
+        if l.startswith("## "):
+            name = l[3:].strip() if re.match(r"## 20\d\d-", l) else ""
+        elif l.startswith("- ") and not re.match("- (取不到|没取全|没读成|没查成|另有|其余|还有)", l):
+            body = l[2:].split("｜http")[0].strip()
+            if name and not own:  # 去掉 mine 加的条款分类名，只对公告原文
+                body = re.sub(r"^[\w＋]{2,30}：", "", body)
+            out.append((own[1] if own else name or body, body))
+    return out
+
+
+def match_bank(text, bank):
+    """返回 [(老问题, {材料名: 命中处的上下文})]，碰上的材料少的在前：人人都有的条款不稀奇"""
+    rows, res = materials(text), []
+    for x in bank["items"]:
+        pat, got = re.compile("|".join(x["hooks"]), re.I), {}
+        for name, l in rows:
+            m = pat.search(l)
+            if m and name not in got:
+                got[name] = l[max(0, m.start() - 30):m.end() + 50]
+        res.append((x, got))
+    return sorted(res, key=lambda r: (not r[1], len(r[1])))
+
+
+def hook(files, done, where):
+    """done(编号) 返回做过的记录或空"""
+    bank, text = json.loads(BANK.read_text(encoding="utf-8")), "\n".join(pathlib.Path(f).expanduser().read_text(encoding="utf-8-sig") for f in files)
+    if not materials(text):
+        print("没查成：文件里一条材料都没有，先存好取材命令的输出")
+        return 2
+    res = match_bank(text, bank)
+    print("# 老问题碰上的新材料｜按字样对的，会误报；打开原文，看它是不是真给了新答案")
+    for x, got in res:
+        if not got:
+            continue
+        print(f"\n## {x['id']} · {x['who']}｜{x['q']}")
+        print("- 有人这么搜：" + ("、".join(f"「{s}」" for s in x["said"]) or "没查到"))
+        print(f"- 方向：{x['angle']}｜{where[1]}：{x[where[0]]}")
+        if done(x["id"]):
+            print(f"- 做过：{done(x['id'])}。没有新答案就别重做")
+        print(f"- 碰上 {len(got)} 份：")
+        for name, l in list(got.items())[:3]:
+            print(f"  - {name[:150]}" + ("" if l.strip() in name else f"：…{l}…"))
+    cold = [f"{x['id']} {x['q']}" + ("（做过）" if done(x["id"]) else "") for x, got in res if not got]
+    print("\n# 这次没碰上的：" + ("；".join(cold) or "无"))
+    if re.search("(?m)^- (取不到|没取全|没读成|没查成)|」取不到", text):
+        print("# 注意：取材时有来源没取全，没碰上不等于没有新消息")
+    if (dt.date.today() - dt.date.fromisoformat(bank["checked"])).days > 90:
+        print(f"# 注意：库里的搜索原话查于 {bank['checked']}，超过 90 天，引用前重查")
+    return 0
 
 
 def norm(s):
@@ -148,6 +210,14 @@ def check(a):
         src = f.get("官方依据", "")
         if kind == "推荐" and not ("已打开" in src and re.search(r"https?://", src)):
             bad.append(f"{tag} 推荐的题要写官方链接和「已打开」")
+        if kind == "推荐" and f.get("原文原句") and not re.search("「.{6,}」", f["原文原句"]):
+            bad.append(f"{tag} 原文原句要用「」照抄一句官方原文")
+        lack = [k for k in ("因果", "分母", "反方", "反例") if k not in f.get("口径", "")]
+        if kind == "推荐" and f.get("口径") and lack:
+            bad.append(f"{tag} 口径四样要逐样写，还差：{'、'.join(lack)}（用不上写「不涉及」）")
+        absolute = ABSOLUTE.findall(title + f.get("一句话答案", "") + f.get("切口", ""))
+        if absolute:
+            warn.append(f"{tag} 有「{'、'.join(dict.fromkeys(absolute))}」这种说满的话，专门找一次反例再留")
         if kind == "推荐" and re.search("待核|待查|未核|不确定", f.get("一句话答案", "")):
             bad.append(f"{tag} 答案还没核完，不能推荐")
         hit = [w for w in RED if w in title + f.get("一句话答案", "") + f.get("切口", "")]
@@ -159,6 +229,10 @@ def check(a):
         for r in old:
             if near(title, r[1]) >= 0.6:
                 warn.append(f"{tag} 和选题池里的「{r[1]}」很像（{r[0]}，{r[5] if len(r) > 5 else '状态不明'}）")
+        for r in old:
+            eg = f.get("老问题", "")[:5]
+            if re.fullmatch(r"HK-\d\d", eg) and len(r) > 6 and eg in r[6] and r[5][:2] in ("选中", "已发"):
+                warn.append(f"{tag} 老问题 {eg} 做过：「{r[1]}」（{r[0]}），这次要有新答案")
         for m, _, t2, _ in cs[:i]:
             if near(title, t2) >= 0.6:
                 warn.append(f"{tag} 和第 {m} 条很像")
@@ -187,12 +261,20 @@ def save(a):
     for _, _, t, f in cs:
         if norm(t) not in have:
             total = re.findall(r"[=＝合计]\s*(\d+)", f.get("分数", "")) or ["?"]
-            new += "| " + " | ".join([str(dt.date.today()), cell(t), cell(f.get("原话", "")), cell(f.get("归类", "")), total[0], "候选", ""]) + " |\n"
+            new += "| " + " | ".join([str(dt.date.today()), cell(t), cell(f.get("原话", "")), cell(f.get("归类", "")), total[0], "候选", cell(f.get("老问题", ""))]) + " |\n"
             added += 1
     with p.open("a", encoding="utf-8") as fh:
         fh.write(new)
     print(f"加了 {added} 条，跳过同名 {len(cs) - added} 条：{p}")
     return 0
+
+
+def hook_cmd(a):
+    rows = [r for r in pool_rows(a.pool) if len(r) > 6 and r[5][:2] in ("选中", "已发")] if a.pool else []
+    code = hook(a.files, lambda i: "；".join(f"{r[0]}「{r[1]}」" for r in rows if i in r[6]), ("look", "重开"))
+    if not a.pool and not code:
+        print("# 没给选题池，没查哪些做过")
+    return code
 
 
 if __name__ == "__main__":
@@ -201,9 +283,10 @@ if __name__ == "__main__":
     p = sp.add_parser("ask"); p.add_argument("words", nargs="+"); p.add_argument("--deep", action="store_true"); p.add_argument("--out")
     p = sp.add_parser("check"); p.add_argument("batch"); p.add_argument("--ask", action="append"); p.add_argument("--pool")
     p = sp.add_parser("save"); p.add_argument("batch"); p.add_argument("--pool", required=True)
+    p = sp.add_parser("hook"); p.add_argument("files", nargs="+"); p.add_argument("--pool")
     a = ap.parse_args()
     try:
-        sys.exit({"ask": ask, "check": check, "save": save}[a.cmd](a))
-    except OSError as e:
+        sys.exit({"ask": ask, "check": check, "save": save, "hook": hook_cmd}[a.cmd](a))
+    except (OSError, UnicodeDecodeError) as e:
         print(f"文件读不了：{e}")
         sys.exit(2)

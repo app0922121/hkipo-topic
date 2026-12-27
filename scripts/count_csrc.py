@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """数一数：中国证监会公示的境外上市备案补充材料要求里，有多少家公司被问到某件事。
   count_csrc.py [--weeks 26]              按内置的事项数
-  count_csrc.py --weeks 26 --word 抽逃出资 --word 分红    另外数自己想看的词
-  count_csrc.py --show 代持               列出问法原句，本公司名换成「某公司」
+  count_csrc.py --weeks 26 --word 抽逃出资 --word 分红    另外数自己想看的词；几种写法算一件事就用竖线连：--word '1元|一元|零对价'
+  count_csrc.py --show 代持               列出问法原句（写事项名或字样都行），本公司名换成「某公司」
 按公司数，不按次数；同一家出现在几期里只算一家。被问到不等于有问题。
 退出码：0 数全了；1 有期数打不开或和官方写的家数对不上；2 没查成。"""
 import argparse, collections, datetime as dt, html, io, re, subprocess, sys, tempfile, urllib.parse, urllib.request, zipfile
@@ -11,12 +11,16 @@ from concurrent.futures import ThreadPoolExecutor
 BASE = "https://www.csrc.gov.cn"
 LIST = BASE + "/csrc/c100098/common_list.shtml"
 ITEMS = {  # 说法：匹配的字样
-    "股权代持": "代持", "离职人员持股": "离职", "员工持股、股权激励": "员工持股|股权激励|持股平台|期权", "增资转让的价格": "定价|价格公允|入股价格|作价",
+    "股权代持": "代持", "离职人员持股": "离职", "员工持股、股权激励": "员工持股|股权激励|持股平台|期权", "增资转让的价格": "(?:增资|转让|入股|股权变动)[^。；\\n]{0,40}(?:定价|价格|作价)|(?:入股价格|作价依据)",
     "实缴、出资瑕疵": "实缴|出资瑕疵|抽逃", "对赌、回购、特殊权利": "对赌|回购|特殊权利|优先权", "实际控制人": "实际控制人|实控人|控制权",
     "外商投资、负面清单": "外商投资|负面清单|外资准入", "境外投资、外汇登记": "境外投资|外汇", "数据和个人信息": "个人信息|数据安全|用户信息|数据",
     "募集资金用途": "募集资金|募投", "诉讼、仲裁、处罚": "诉讼|仲裁|处罚", "全流通": "全流通", "业务资质": "资质|许可",
-    "分红": "分红|利润分配", "突击入股、新增股东": "新增股东|突击入股|12个月内新增|十二个月内新增", "利益输送": "利益输送",
+    "分红": "分红|利润分配|股息|派息|股利", "突击入股、新增股东": "新增股东|突击入股|12个月内新增|十二个月内新增", "利益输送": "利益输送",
 }
+
+
+def any_of(w):
+    return "|".join(re.escape(x) for x in w.split("|") if x)
 
 
 def get(u):
@@ -44,7 +48,7 @@ def parse(lines):
 
 
 def issue(row):
-    d, title, url = row
+    url = row[2]
     try:
         page = get(url).decode("utf-8", "ignore")
         a = re.search(r'href="([^"]+\.(?:docx|wps|doc))"', page)
@@ -87,41 +91,41 @@ def main():
             d = dt.date(*map(int, ds[-1]))
             days.append(d)
             if d >= since and urllib.parse.urljoin(BASE, href) not in [r[2] for r in rows]:
-                rows.append((d, t, urllib.parse.urljoin(BASE, href)))
+                rows.append((d, t, urllib.parse.urljoin(BASE, href), dt.date(*map(int, ds[0]))))
     if not rows:
         print("没认出任何一期，可能页面改版")
         return 2
     with ThreadPoolExecutor(4) as ex:
         res = list(ex.map(issue, rows))
-    firms = {}
-    for _, got, _, _ in res:
+    firms, seen = {}, {}
+    for row, got, _, _ in res:
         for k, v in got.items():
+            seen.setdefault(k, []).append((row[0], row[2], v))
             firms[k] = firms.get(k, "") + "\n" + v
     bad = [(r[1], e) for r, _, _, e in res if e]
     if not firms:
         print("附件一份都没读出来")
         return 2
-    print(f"{min(r[0] for r in rows)} 至 {max(r[0] for r in rows)}（各期截止日），{len(rows)} 期，{len(firms)} 家公司（去掉重复）")
+    print(f"{min(r[3] for r in rows)} 至 {max(r[0] for r in rows)}，{len(rows)} 期，{len(firms)} 家公司（去掉重复）")
     if min(days) > since:
         print(f"注意：列表页最早只到 {min(days)}，更早的没数")
     for t, e in bad:
         print(f"对不上：{t}：{e}")
     if a.show:
-        n = 0
-        for k, v in firms.items():
-            for s in re.split(r"\n|(?<=。)", v):
-                if a.show in s and n < 15:
-                    print("- " + s.replace(k, "某公司").strip())
-                    n += 1
-        if not n:
-            print(f"没有一句提到「{a.show}」")
-        print("\n原句里可能还有别的公司名，用之前去掉。")
+        pat, shown = ITEMS.get(a.show, any_of(a.show)), 0
+        hit = {k: v for k, v in firms.items() if re.search(pat, v)}
+        print(f"「{a.show}」：{len(hit)} 家被问到，每家列一句，最多 15 家")
+        for k in list(hit)[:15]:
+            d, url, v = next(x for x in seen[k] if re.search(pat, x[2]))
+            m = re.search(pat, v)
+            print(f"- [{d} {url}] " + v[max(v.rfind("\n", 0, m.start()), v.rfind("。", 0, m.start())) + 1:m.end() + 80].split("\n")[0].replace(k, "某公司").strip())
+        print("\n只遮了本公司名，原句里还有关联公司、人名，用之前自己去掉。")
         return 1 if bad else 0
-    cnt = collections.Counter({n: sum(bool(re.search(p, v)) for v in firms.values()) for n, p in {**ITEMS, **{w: re.escape(w) for w in a.word}}.items()})
+    cnt = collections.Counter({n: sum(bool(re.search(p, v)) for v in firms.values()) for n, p in {**ITEMS, **{w: any_of(w) for w in a.word}}.items()})
     print("\n被问到的事项｜家数｜占比")
     for n, c in cnt.most_common():
         print(f"- {n}｜{c}｜{c / len(firms):.0%}")
-    print(f"\n按字样数的，写稿前打开原文抽查。被问到不等于有问题；不点公司名。来源：{LIST}")
+    print(f"\n按字样数的，换个说法就会漏（分红也写成「派付股息」），写稿前打开原文抽查、换几个词再数一遍。被问到不等于有问题；不点公司名。来源：{LIST}")
     return 1 if bad else 0
 
 

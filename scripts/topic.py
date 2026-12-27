@@ -15,9 +15,9 @@ SITES = {
     "B站": ("https://s.search.bilibili.com/main/suggest?term=",
            lambda j: [x["value"] for x in (j.get("result") or {}).get("tag") or []]),
 }
-FIELDS = ["谁在问", "原话", "一句话答案", "切口", "官方依据", "同行", "位置", "归类", "分数", "合规", "还缺"]
+FIELDS = ["谁在问", "原话", "一句话答案", "切口", "官方依据", "同行", "拍给谁", "归类", "分数", "合规", "还缺"]
 SHORT = ["谁在问", "原话", "切口", "还缺"]  # 备选只要这四格
-SLOTS = ["老板条", "我的条", "门道条"]
+WHO = ["老板", "普通人"]
 HARD = ["递表", "聆讯", "私有化", "红筹", "基石", "招股章程", "持股平台", "控股股东", "行权", "募资", "配售", "协议安排", "董监高", "GEM", "18A", "18C"]
 DIMS = ["反常", "专业", "可感", "核验", "合规"]
 RED = ["会涨", "能涨", "值得买", "值得打", "抄底", "稳赚", "稳过", "包过", "放水", "收紧", "叫停", "避税", "代持", "绕开监管", "绕过监管",
@@ -162,9 +162,9 @@ def check(a):
         for m, _, t2, _ in cs[:i]:
             if near(title, t2) >= 0.6:
                 warn.append(f"{tag} 和第 {m} 条很像")
-    taken = [next((x for x in SLOTS if x in f.get("位置", "")), "没写位置") for _, k, _, f in cs if k == "推荐"]
-    if len(taken) > 1 and len(set(taken)) < len(taken):
-        bad.append(f"推荐的几条位置重了或没写：{'、'.join(taken)}")
+    who = {next((x for x in WHO if f.get("拍给谁", "").startswith(x)), "没写清") for _, k, _, f in cs if k == "推荐"}
+    if len(who) > 1 or "没写清" in who:
+        bad.append(f"推荐的几条要拍给同一类人，写「老板」或「普通人」；现在是：{'、'.join(sorted(who))}")
     for x in bad:
         print("必须改 " + x)
     for x in warn:

@@ -12,7 +12,7 @@ GOOD = """# 批次
 - 切口：没上市不等于退钱
 - 官方依据：某规则 https://www.hkex.com.hk/x 已打开
 - 同行：没搜到
-- 位置：我的条
+- 拍给谁：普通人
 - 归类：L4｜给 C 层｜60 秒问答
 - 分数：反常4 专业4 可感5 核验4 合规4 ＝21；最低是专业4，因为 2 份文件没读
 - 合规：绿灯
@@ -41,8 +41,8 @@ run("check", GOOD.replace("能退吗？", "还会涨吗"), 0, "会涨")
 run("check", "## 4 · 备选｜老板能不能套现\n- 谁在问：普通人\n- 原话：没找到有人问\n- 切口：锁定\n- 还缺：没核\n")
 run("check", GOOD.replace("看协议里有没有回购那一条", "待核"), 1, "没核完")
 B2 = GOOD.replace("# 批次\n", "").replace("## 1", "## 2").replace("公司没上成，你买的股份能退吗？", "老板最怕被问什么？")
-run("check", GOOD + B2, 1, "位置重了")
-run("check", GOOD + B2.replace("我的条", "老板条"))
+run("check", GOOD + B2)
+run("check", GOOD + B2.replace("拍给谁：普通人", "拍给谁：老板"), 1, "同一类人")
 run("check", GOOD.replace("公司没上成", "递表没成"), 0, "外行看不懂")
 run("check", "随便写的", 2)
 run("save", GOOD, 0, "加了 1"); run("save", None, 0, "跳过同名 1")
@@ -54,3 +54,9 @@ sys.path.insert(0, str(S.parent)); import count_csrc as C
 got, said = C.parse(["共对3家企业出具", "甲公司", "请你公司补充说明以下事项，请律师核查：", "一、代持", "乙公司  请你公司补充说明以下事项，请律师核查：", "二、分红", "丙公司", "请你公司补充说明以下事项，请律师核查：", "三、对赌"])
 assert said == 3 and got == {"甲公司": "一、代持", "乙公司": "二、分红", "丙公司": "三、对赌"}, got
 print("数公示 通过")
+
+import weekly as W
+drop = lambda x: bool(W.NOISE.search(x) and not W.KEEP.search(x))
+assert not drop("Report on Initial Public Offering Applications, Delisting and Suspensions (November 2026)")
+assert drop("HKEX Launches Advanced Manufacturing Index") and drop("Exchange Cancels the Listing of X")
+print("动态过滤 通过")

@@ -5,6 +5,8 @@
 import argparse, datetime as dt, html, json, re, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+NOISE = re.compile(r"cancell?ation of listing|cancels? (?:the )?listing|^New (?:speech|synopsis)|index|indices|\bETF|futures|options|derivative|funds?\b|\bbans\b", re.I)
+KEEP = re.compile(r"IPO|initial public offering|new listing|applica|sponsor|prospectus|listing rule|listing regime|disciplinary", re.I)
 TODAY = dt.date.today()
 SINCE = TODAY - dt.timedelta(days=10)
 UA = {"User-Agent": "Mozilla/5.0"}
@@ -105,7 +107,9 @@ def run(f):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("days", nargs="?", type=int, default=10)
-    n = ap.parse_args().days
+    ap.add_argument("--all", action="store_true", help="连除牌、指数、基金这些也列")
+    a = ap.parse_args()
+    n = a.days
     if not 1 <= n <= 366:
         ap.error("天数写 1 到 366")
     SINCE = TODAY - dt.timedelta(days=n)
@@ -114,8 +118,11 @@ if __name__ == "__main__":
         res = list(ex.map(lambda s: run(s[1]), SRC))
     for (name, _), (rows, err, short) in zip(SRC, res):
         print(f"\n## {name}")
-        for d, x, u in rows:
+        keep = [r for r in rows if a.all or KEEP.search(r[1]) or not NOISE.search(r[1])]
+        for d, x, u in keep:
             print(f"- {d}｜{x}｜{u}")
+        if len(keep) < len(rows):
+            print(f"- 另有 {len(rows) - len(keep)} 条像是除牌、指数、基金、讲话、个人处罚一类，没列；要看加 --all")
         if err:
             print(f"- 取不到（{err}）。请人工打开该网站看，别当作没有消息")
         elif not rows:

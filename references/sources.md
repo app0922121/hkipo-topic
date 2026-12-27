@@ -45,8 +45,8 @@
 | 美国规则、招股书 | sec.gov、ecfr.gov |
 | 开曼法律 | legislation.gov.ky（自动访问常打不开，写没打开，不绕） |
 
-上市规则英文版可以直接拼网址：`https://en-rules.hkex.com.hk/rulebook/` 加条号，如 `808`、`8a24`、`18c03`。有些要加 `-0`：`903-0`（有效期）、`1007-0`（控股股东禁售）、`18a03-0`。打开后看清是主板还是 GEM。中文站同样的网址打不开。
-《新上市申请人指南》全文：`https://www.hkex.com.hk/-/media/HKEX-Market/Listing/Rules-and-Guidance/Interpretation-and-Guidance/Guide-for-New-Listing-Applicants/newlist_consolidated.pdf`（很长，先搜关键词再读那几页）。
+上市规则英文版可以直接拼网址：`https://en-rules.hkex.com.hk/rulebook/` 加条号，如 `808`、`8a24`、`18c03`。有些要加 `-0`：`903-0`（有效期）、`1007-0`（控股股东禁售）、`18a03-0`。网页标题是「Page not found」就是条号写错了，换带或不带 `-0` 的再试。打开后看清是主板还是 GEM。中文站同样的网址打不开。
+《新上市申请人指南》全文：`https://www.hkex.com.hk/-/media/HKEX-Market/Listing/Rules-and-Guidance/Interpretation-and-Guidance/Guide-for-New-Listing-Applicants/newlist_consolidated.pdf`（17MB，用 `curl -C - -O` 断了能续，再 `pdftotext` 搜关键词；临近上市融资在第 4.2 章，涂黑和公开版在第 6 章）。引用前回头核一次章号和段号。
 境外上市备案问什么、怎么写：《监管规则适用指引——境外发行上市类第2号》，深交所转载 `https://www.szse.cn/lawrules/csrcrules/guide/P020230406512943092803.pdf`。
 证监会公示网页只有标题，内容在页面的附件里，要打开附件。
 

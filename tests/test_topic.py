@@ -76,6 +76,21 @@ assert "HK-04 公司上市了，员工的股票为什么不能马上卖；" in o
 assert "没给选题池" in hook("- 分红｜6｜6%")[1] and hook("# 空的\n- 取不到（断网）")[0] == 2 and hook("x", "--pool", str(T))[0] == 2
 print("老问题库 通过")
 
+sys.path.insert(0, str(S.parent)); import topic as P, datetime as dt, contextlib, io
+def due(done=None):
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b): c = P.due(done)
+    return c, b.getvalue()
+src = P.UPDATE.read_text(encoding="utf-8"); P.UPDATE = T / "update.md"   # 只动副本
+assert len(P.DUE_ROW.findall(src)) == 5
+day = lambda n: str(dt.date.today() - dt.timedelta(days=n))
+P.UPDATE.write_text(re.sub(r"20\d\d-\d\d-\d\d", day(30), src), encoding="utf-8")
+c, o = due(); assert c == 1 and "1 样到期" in o and "近半年已知的变化" in o, o
+assert due("近半年已知的变化")[0] == 0 and due()[0] == 0 and P.UPDATE.read_text(encoding="utf-8").count(str(dt.date.today())) == 1
+assert due("乱写")[0] == 2
+P.UPDATE.write_text("空的", encoding="utf-8"); assert due()[0] == 2
+print("更新表 通过")
+
 sys.path.insert(0, str(S.parent)); import count_csrc as C
 got, said = C.parse(["共对3家企业出具", "甲公司", "请你公司补充说明以下事项，请律师核查：", "一、代持", "乙公司  请你公司补充说明以下事项，请律师核查：", "二、分红", "丙公司", "请你公司补充说明以下事项，请律师核查：", "三、对赌"])
 assert said == 3 and got == {"甲公司": "一、代持", "乙公司": "二、分红", "丙公司": "三、对赌"}, got

@@ -4,7 +4,8 @@
   topic.py check 批次.md --ask 文件 [--pool 选题池.md]   查卡片缺项、算分、原话是否真查到过、和旧题撞不撞
   topic.py hook 文件 [文件 …] [--pool 选题池.md]   拿 weekly.py、count_csrc.py 存下的输出，对老问题库，看哪个老问题有了新材料
   topic.py save 批次.md --pool 选题池.md    把这批题追加进选题池（同名的跳过）
-退出码：0 正常；1 有必须改的；2 没查成（全部来源取不到，或文件读不了），不能当作通过。
+  topic.py due [--done 资料名]             哪些资料到期该更新；更新完记成今天
+退出码：0 正常；1 有必须改的，或有资料到期；2 没查成（全部来源取不到，或文件读不了），不能当作通过。
 词会发给这三个网站：只查通用词，不带公司名、客户名、项目信息。"""
 import argparse, datetime as dt, json, pathlib, re, sys, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,41 @@ QUESTION = re.compile("吗|怎么|为什么|为何|多久|多少|能不能|会�
 # ---------- 老问题库：新材料碰上了哪个老问题 ----------
 BANK = pathlib.Path(__file__).resolve().parent.parent / "references" / "evergreen.json"
 ABSOLUTE = re.compile("首个|首次(?!公开)|第一[个家次]|唯一|没有?人|从来没|从未|史上|一[家个例]都没|全都|所有(?!权|人|者)")
+
+
+# ---------- 资料更新表 ----------
+UPDATE = BANK.with_name("update.md")
+DUE_ROW = re.compile(r"(?m)^\| ([^|\n]+?) \| (20\d\d-\d\d-\d\d) \| (\d+) \| (.+) \|$")
+
+
+def overdue():
+    """返回 [(资料, 上次核对, 过了几天, 几天一次, 怎么更新)]，只列到期的"""
+    out = []
+    for name, day, every, how in DUE_ROW.findall(UPDATE.read_text(encoding="utf-8")):
+        age = (dt.date.today() - dt.date.fromisoformat(day)).days
+        if age >= int(every):
+            out.append((name, day, age, int(every), how))
+    return out
+
+
+def due(done):
+    text = UPDATE.read_text(encoding="utf-8")
+    names = [r[0] for r in DUE_ROW.findall(text)]
+    if not names:
+        print("没查成：更新表里一行都没认出来")
+        return 2
+    if done:
+        if done not in names:
+            print("没查成：表里没有这一项。可以写：" + "、".join(names))
+            return 2
+        UPDATE.write_text(re.sub(rf"(?m)^(\| {re.escape(done)} \| )20\d\d-\d\d-\d\d", rf"\g<1>{dt.date.today()}", text), encoding="utf-8")
+        print(f"已记：{done}，{dt.date.today()} 核对过")
+        return 0
+    rows = overdue()
+    for name, day, age, every, how in rows:
+        print(f"- 到期｜{name}：上次 {day}，过了 {age} 天（{every} 天一次）。更新办法：{how}")
+    print(f"{len(names)} 样资料，{len(rows)} 样到期")
+    return 1 if rows else 0
 
 
 def materials(text):
@@ -83,8 +119,8 @@ def hook(files, done, where):
     print("\n# 这次没碰上的：" + ("；".join(cold) or "无"))
     if re.search("(?m)^- (取不到|没取全|没读成|没查成)|」取不到", text):
         print("# 注意：取材时有来源没取全，没碰上不等于没有新消息")
-    if (dt.date.today() - dt.date.fromisoformat(bank["checked"])).days > 90:
-        print(f"# 注意：库里的搜索原话查于 {bank['checked']}，超过 90 天，引用前重查")
+    if overdue():
+        print("# 注意：有资料到期没更新：" + "、".join(r[0] for r in overdue()) + "。先跑 due")
     return 0
 
 
@@ -284,9 +320,10 @@ if __name__ == "__main__":
     p = sp.add_parser("check"); p.add_argument("batch"); p.add_argument("--ask", action="append"); p.add_argument("--pool")
     p = sp.add_parser("save"); p.add_argument("batch"); p.add_argument("--pool", required=True)
     p = sp.add_parser("hook"); p.add_argument("files", nargs="+"); p.add_argument("--pool")
+    p = sp.add_parser("due"); p.add_argument("--done")
     a = ap.parse_args()
     try:
-        sys.exit({"ask": ask, "check": check, "save": save, "hook": hook_cmd}[a.cmd](a))
+        sys.exit({"ask": ask, "check": check, "save": save, "hook": hook_cmd, "due": lambda a: due(a.done)}[a.cmd](a))
     except (OSError, UnicodeDecodeError) as e:
         print(f"文件读不了：{e}")
         sys.exit(2)

@@ -1,7 +1,7 @@
 ---
 name: hkipo-topic
 description: 港股 IPO 律师做短视频的选题：从真人搜过的问题、证监会问过企业的事、港交所新规三处找题，分清是老板、员工还是散户在问，过律师红线，打开官方原文确认讲得成，给一批带依据的选题卡，推荐 3 条，等用户挑，记进选题池。用户说 这周拍什么、没选题了、补一批港股上市的选题、老板们都在问什么、这个港股题能不能做、这条新规值不值得拍、给我排下周三条 时使用。不用于：已经定了题要写脚本、分镜、标题封面（走 hkipo-video）；PE/VC 融资条款、公众号、其他账号的选题；荐股、打新推荐。
-version: 0.5.0
+version: 0.5.1
 ---
 
 # hkipo-topic · 港股 IPO 律师短视频选题
@@ -38,7 +38,8 @@ version: 0.5.0
 
 ## 步骤
 
-**0 · 看旧账。** 有就读：`~/hkipo-episodes/_topics/pool.md`（做过和放弃的题）、`~/hkipo-episodes/_rules/` 里的 `corrections.md`、`views.md`。
+**0 · 看资料过没过期，看旧账。** 先跑 `python3 scripts/topic.py due`。到期的按 `references/update.md` 更新，再往下做；用户急着要，就先更新这批用得上的，其余在交付时说明哪几样还是旧的。没有真的重查，不改日期。
+有就读：`~/hkipo-episodes/_topics/pool.md`（做过和放弃的题）、`~/hkipo-episodes/_rules/` 里的 `corrections.md`、`views.md`。
 
 **1 · 找问题。**
 - **问题库**：读 `references/questions.md`，先划掉做过的。
